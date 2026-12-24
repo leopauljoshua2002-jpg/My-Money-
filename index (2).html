@@ -1,0 +1,79 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>My Money</title><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon.png">
+<meta name="claude:search" content="A phone-style personal finance tracker for two wallets. Log spending, income and transfers, check weekly and monthly budgets, instalments and savings. Budget and expense app.">
+<style>
+:root{--bg:#eef1f6;--card:#fff;--ink:#17213a;--mute:#5d677d;--line:#dde2ec;--o:#0b7a55;--p:#5b35c4;--bad:#b3261e;color-scheme:light;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#10172a;--card:#1a2339;--ink:#eef1f8;--mute:#a4aec5;--line:#2d3852;--o:#35c992;--p:#a98cff;--bad:#ff8a80;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#10172a;--card:#1a2339;--ink:#eef1f8;--mute:#a4aec5;--line:#2d3852;--o:#35c992;--p:#a98cff;--bad:#ff8a80;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
+main{max-width:480px;margin:auto;padding:16px 16px 100px}h1{font-size:2.4rem;margin:4px 0}h2{font-size:1rem;margin:22px 0 8px}
+.c{background:var(--card);border-radius:14px;padding:12px 14px}.m{color:var(--mute);font-size:.85rem}
+.r{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}.r:last-child{border:0}.r>b{white-space:nowrap}
+.split{display:flex;height:14px;border-radius:7px;overflow:hidden;margin:10px 0}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;background:var(--o)}
+input,select,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:11px;width:100%;margin-top:8px}
+button{cursor:pointer}.go{background:var(--ink);color:var(--bg)}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;gap:6px;background:var(--card);padding:0 8px 8px;padding-bottom:calc(8px + env(safe-area-inset-bottom,0px))}
+nav button{border:0}nav .on{background:var(--ink);color:var(--bg)}
+</style></head><body><main id="v"></main><nav id="n"></nav>
+<script>
+// date,description,category,amount (T: + is OPay to PalmPay),wallet
+const C={F:'Food',R:'Transport',D:'Data',A:'Airtime',S:'Shopping',E:'Entertainment',N:'Instalment',B:'Bills',G:'Gift',I:'Income',M:'Miscellaneous',O:'Other',T:'Transfer'};
+let S={base:[],add:[],wb:0,mb:0,goal:0,in:[]},tab='Home',q='';
+try{Object.assign(S,JSON.parse(localStorage.getItem('mm'))||{})}catch(e){}
+const save=()=>{try{localStorage.setItem('mm',JSON.stringify(S))}catch(e){}};
+const all=()=>S.base.concat(S.add);
+const label=x=>x.cat||C[x.c]||'Other';
+const banks=()=>[{id:'O',n:'OPay'},{id:'P',n:'PalmPay'}].concat(S.banks||[]);
+const HUE=['var(--o)','var(--p)','#d9822b','#2b7fd9','#c2417a','#7a8a1f'];
+const from=x=>x.f||(x.a>0?'O':'P'),to=x=>x.to||(x.a>0?'P':'O');
+const bal=w=>all().reduce((s,x)=>s+(x.c=='T'?(to(x)==w?Math.abs(x.a):0)-(from(x)==w?Math.abs(x.a):0):x.w==w?x.a:0),0);
+const opts=()=>banks().map(b=>`<option value="${b.id}">${esc(b.n)}</option>`).join('')+'<option value="+">+ Add another bank…</option>';
+const N=n=>(n<-.004?'−':'')+'₦'+Math.abs(n).toLocaleString('en-NG',{minimumFractionDigits:2,maximumFractionDigits:2});
+const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const esc=s=>s.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const spent=f=>all().filter(x=>x.a<0&&x.c!='T'&&x.t!='Balance correction'&&f(x.d));
+const sum=a=>-a.reduce((s,x)=>s+x.a,0);
+const meter=(label,v,max)=>`<div class="r" style="border:0;padding:0"><span>${label}</span><b>${N(v)} of ${N(max)}</b></div><div class="bar"><i style="width:${Math.max(0,Math.min(100,v/max*100||0))}%;${v>max?'background:var(--bad)':''}"></i></div>`;
+const row=x=>`<div class="r"><span>${esc(x.t)}<br><span class="m">${x.d.slice(8)}/${x.d.slice(5,7)} ${esc(label(x))}</span></span><b style="color:var(${x.c=='T'?'--p':x.a>0?'--o':'--ink'})">${x.c!='T'&&x.a>0?'+':''}${N(x.c=='T'?Math.abs(x.a):x.a)}</b></div>`;
+function draw(){
+const v=document.getElementById('v'),o=bal('O'),p=bal('P'),t=banks().reduce((s,b)=>s+bal(b.id),0),now=new Date(),ws=new Date(now);ws.setDate(now.getDate()-now.getDay());
+if(tab=='Home'){v.innerHTML=`<div class="m">Total cash</div><h1>${N(t)}</h1><div class="split">${banks().map((b,k)=>`<i style="flex:${Math.max(bal(b.id),0)};background:${HUE[k%6]}"></i>`).join('')}</div>
+${banks().map((b,k)=>`<div class="r"><span style="color:${HUE[k%6]}">${esc(b.n)}</span><b>${N(bal(b.id))}</b></div>`).join('')}
+<h2>Budget</h2><div class="c">${meter('This week',sum(spent(d=>d>=iso(ws))),S.wb)}${meter('This month',sum(spent(d=>d.slice(0,7)==iso(now).slice(0,7))),S.mb)}</div>
+<h2>Savings goal</h2><div class="c">${meter('Emergency fund',p,S.goal)}</div>
+<h2>Instalments</h2><div class="c">${S.in.map((i,k)=>`<div class="r"><span>${esc(i.n)}<br><span class="m">${i.left} weeks left, ${N(i.w*i.left)}</span></span><span>${i.left?`<button data-pay="${k}">Pay ${N(i.w)}</button>`:'Paid off'}</span></div>`).join('')||'None yet. Add one under Add.'}</div>
+<h2>Latest</h2><div class="c">${all().slice(-5).reverse().map(row).join('')}</div>`}
+if(tab=='Add'){v.innerHTML=`<h2>Add a transaction</h2><select id="k"><option value="x">Expense</option><option value="i">Income</option><option value="T">Transfer between my banks</option></select>
+<input id="a" type="number" inputmode="decimal" placeholder="Amount (₦)"><input id="t" placeholder="Description"><select id="c">${Object.keys(C).filter(k=>k!='T').map(k=>`<option value="${k}">${C[k]}</option>`).join('')}</select>
+<label class="m">Bank (sending bank for transfers)<input id="own" placeholder="Type your own category" hidden><select id="w">${opts()}</select></label><label class="m">To (transfers only)<select id="w2">${opts()}</select></label><input id="d" type="date" value="${iso(now)}"><button class="go" id="s">Save transaction</button><p id="msg" class="m" role="status"></p>
+<h2>Balance not matching your app?</h2><select id="bw">${opts()}</select><input id="bv" type="number" inputmode="decimal" placeholder="Actual balance now"><button id="fix">Correct balance</button>
+<h2>Add a bank</h2><input id="bn" placeholder="Bank name"><button id="ab">Add bank</button>
+<h2>Budgets</h2><label class="m">Weekly<input id="wb" type="number" value="${S.wb}"></label><label class="m">Monthly<input id="mb" type="number" value="${S.mb}"></label><label class="m">Savings goal<input id="goal" type="number" value="${S.goal}"></label>
+<h2>New instalment</h2><input id="in" placeholder="Item"><input id="iw" type="number" placeholder="Weekly payment (₦)"><input id="il" type="number" placeholder="Weeks left"><button id="ai">Add instalment</button>
+<h2>Start fresh</h2><p class="m">Saves a backup, then clears all transactions. Banks, budgets and instalments stay.</p><button id="fresh">Start fresh</button>
+<p class="m">Version 3</p><h2>Backup</h2><p class="m">Your records stay on this phone. Save a backup often.</p><button id="ex">Save backup</button><label class="m">Restore from a backup (replaces what is here)<input id="im" type="file" accept=".json"></label>${S.add.length?'<button id="undo">Undo last entry</button>':''}`}
+if(tab=='Add')$('own').hidden=$('c').value!='O';
+if(tab=='History'){v.innerHTML=`<input id="q" placeholder="Search name or category" value="${esc(q)}"><div class="c" id="l" style="margin-top:12px"></div>`;list()}
+if(tab=='Insights'){const ms=[...new Set(all().map(x=>x.d.slice(0,7)))].sort().reverse();v.innerHTML=ms.map(m=>{const s=spent(d=>d.startsWith(m)),g={};s.forEach(x=>g[label(x)]=(g[label(x)]||0)-x.a);const tot=sum(s);return`<h2>${new Date(m+'-02').toLocaleString('en',{month:'long',year:'numeric'})}, ${N(tot)} spent</h2><div class="c">${Object.entries(g).sort((a,b)=>b[1]-a[1]).map(([k,n])=>meter(esc(k),n,tot)).join('')}</div>`}).join('')}
+document.getElementById('n').innerHTML=['Home','Add','History','Insights'].map(x=>`<button class="${x==tab?'on':''}" data-tab="${x}">${x}</button>`).join('')}
+function list(){const s=q.toLowerCase();document.getElementById('l').innerHTML=all().filter(x=>(x.t+label(x)).toLowerCase().includes(s)).sort((a,b)=>b.d.localeCompare(a.d)).map(row).join('')||'No matches. Try another word.'}
+const $=i=>document.getElementById(i),put=x=>{S.add.push(x);save()};
+const backup=()=>{const u=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'})),l=document.createElement('a');l.href=u;l.download='money-backup-'+iso(new Date())+'.json';l.click()};
+document.addEventListener('change',e=>{const s=e.target;if(s.id=='c')$('own').hidden=s.value!='O';
+if(['w','w2','bw'].includes(s.id)&&s.value=='+'){const n=(prompt('Name of the bank or wallet')||'').trim().slice(0,30);if(!n){s.value='O';return}const id='B'+Date.now();(S.banks=S.banks||[]).push({id,n});save();
+for(const k of ['w','w2','bw']){const v=k==s.id?id:$(k).value;$(k).innerHTML=opts();$(k).value=v}}});
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+if(b.dataset.tab){tab=b.dataset.tab;scrollTo(0,0);draw()}
+else if(b.dataset.pay){const i=S.in[b.dataset.pay];if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap to confirm';return}put({d:iso(new Date()),t:i.n+' instalment',c:'N',a:-i.w,w:'O',i:+b.dataset.pay});i.left--;save();draw()}
+else if(b.id=='s'){const own=$('c').value=='O'?$('own').value.trim().slice(0,30):'',a=+$('a').value,k=$('k').value,tr=k=='T';if(tr&&$('w').value==$('w2').value){$('msg').textContent='Pick two different banks.';return}if($('w').value=='+'||(tr&&$('w2').value=='+')){$('msg').textContent='Choose a bank.';return}if(!(a>0)||!$('d').value){$('msg').textContent='Enter an amount above zero and a date.';return}put({d:$('d').value,t:$('t').value||(tr?'Transfer':own||C[$('c').value]),...(own&&!tr?{cat:own}:{}),c:tr?'T':$('c').value,a:k=='x'?-a:a,w:$('w').value,...(tr?{f:$('w').value,to:$('w2').value}:{})});draw();$('msg').textContent='Transaction saved.'}
+else if(b.id=='fix'){if($('bv').value==='')return;const w=$('bw').value,a=+$('bv').value-bal(w);put({d:iso(new Date()),t:'Balance correction',c:'O',a,w});tab='Home';draw()}
+else if(b.id=='ai'){const n=$('in').value.trim(),w=+$('iw').value,left=Math.floor(+$('il').value);if(!n||!(w>0)||!(left>0))return;S.in.push({n,w,left});save();tab='Home';draw()}
+else if(b.id=='ab'){const n=$('bn').value.trim();if(!n)return;(S.banks=S.banks||[]).push({id:'B'+Date.now(),n});save();tab='Home';draw()}
+else if(b.id=='fresh'){if(!confirm('Clear all transactions? A backup will be saved first.'))return;backup();S.base=[];S.add=[];save();tab='Add';draw();$('msg').textContent='Cleared. Set each bank’s current balance below.'}
+else if(b.id=='ex'){backup()}
+else if(b.id=='undo'){const x=S.add.pop();if(x.i!=null)S.in[x.i].left++;save();draw()}});
+document.addEventListener('input',e=>{if(e.target.id=='q'){q=e.target.value;list()}if(e.target.id=='wb'||e.target.id=='mb'||e.target.id=='goal'){S[e.target.id]=+e.target.value;save()}});
+document.addEventListener('change',async e=>{if(e.target.id!='im'||!e.target.files[0])return;try{const d=JSON.parse(await e.target.files[0].text());if(!Array.isArray(d.base)||!Array.isArray(d.add)||!Array.isArray(d.in)||!d.base.concat(d.add).every(x=>/^\d{4}-\d\d-\d\d$/.test(x.d)&&Number.isFinite(x.a)))throw 0;d.in=d.in.map(i=>({n:String(i.n),w:+i.w,left:+i.left}));S=Object.assign(S,d,{banks:(d.banks||[]).map(b=>({id:String(b.id).replace(/\W/g,''),n:String(b.n)})),wb:+d.wb||0,mb:+d.mb||0,goal:+d.goal||0});save();tab='Home';draw()}catch(x){alert('That file is not a valid backup.')}});
+draw();
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
